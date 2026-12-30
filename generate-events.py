@@ -4,6 +4,7 @@ import json
 import calendar
 import os
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 # Load values from .env file into environment variables
@@ -15,6 +16,7 @@ API_TOKEN = os.environ.get("API_TOKEN")
 ACCOUNT_NAME = "Dundee-Data-Meetup"
 
 EVENT_TITLE_PREFIX = "Dundee Data Meetup"
+EVENT_TIMEZONE = ZoneInfo("Europe/London")
 
 # Headers for authentication and content type
 HEADERS = {
@@ -238,6 +240,9 @@ def create_tickets(event_slug, question_ids, selected_date):
     # See: https://help.tito.io/en/articles/9829016-can-i-create-conditional-questions#:~:text=Be%20sure%20not%20to%20attach%20the%20follow%2Dup%20question
     question_ids_values = [question_ids["contact-consent"], question_ids["catering-option"]]
 
+    # End sales when the event finishes at 20:00 local time, allowing for BST
+    sales_end = selected_date.replace(hour=20, tzinfo=EVENT_TIMEZONE)
+
     body = {
         "release": {
             "title": "General admission",
@@ -245,7 +250,7 @@ def create_tickets(event_slug, question_ids, selected_date):
             "price": 0,
             "quantity": 50,
             "state": 100, # 100 = active
-            "end_at": selected_date.strftime("%Y-%m-%dT20:00:00.000+00:00"),
+            "end_at": sales_end.isoformat(timespec="milliseconds"),
             "require_email": True,
             "require_name": True,
             "request_company_name": False,
