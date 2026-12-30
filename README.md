@@ -6,14 +6,12 @@
 
 ## Features
 
-- **Automated Event Creation:** Generate recurring events (e.g. last Tuesday of each month) with templated descriptions.
+- **Automated Event Creation:** Generate recurring events (e.g. last Tuesday of each month) with templated descriptions, banner and social sharing images, and venue details.
 - **Bulk Ticket & Question Management:** Interactively create ticket releases and attendee questions for multiple events.
 
 ## Limitations
 
-The Tito API has certain limitations that require manual intervention:
-* Venue location must be set manually after event creation.
-* Banner images must be uploaded manually after event creation.
+The banner image, social sharing image and venue are set using parts of the Tito API that are not officially documented, so they could stop working without notice. If `generate-events.py` prints a `WARNING` for any of them, set it manually in the Tito dashboard.
 
 ## Prerequisites
 
@@ -53,6 +51,8 @@ uv run generate-events.py 2027
 - This will read `event_description_template.md` and create events for each month's last Tuesday in the given year.
 - The year is required and must not be in the past.
 - Add `--dry-run` to print the requests without sending anything to Tito. No API token is needed.
+- Tito fetches [`banner.png`](assets/banner.png) and [`social.png`](assets/social.png) from the `main` branch on GitHub, so push any image changes before running the script.
+- The venue details are set in `VENUE` at the top of `generate-events.py`.
 
 #### Bulk Update Tickets & Questions
 
@@ -69,4 +69,6 @@ uv run bulk-update.py
 - [`generate-events.py`](generate-events.py): Script for automated event creation.
 - [`bulk-update.py`](bulk-update.py): Script for bulk ticket and question management.
 - [`event_description_template.md`](event_description_template.md): Markdown template for event descriptions.
+- [`additional_info_template.md`](additional_info_template.md): Markdown template for additional event information.
+- [`assets/`](assets/): Banner and social sharing images.
 - [`pyproject.toml`](pyproject.toml): Project configuration and dependencies.

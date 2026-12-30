@@ -18,6 +18,21 @@ ACCOUNT_NAME = "Dundee-Data-Meetup"
 EVENT_TITLE_PREFIX = "Dundee Data Meetup"
 EVENT_TIMEZONE = ZoneInfo("Europe/London")
 
+# Tito fetches these images itself, so they must be publicly accessible
+# NB: If you update these images, make sure to push them before running this script, otherwise Tito will not be able to fetch them
+ASSETS_URL = "https://raw.githubusercontent.com/DundeeDataMeetup/event-generator/main/assets"
+BANNER_IMAGE_URL = f"{ASSETS_URL}/banner.png"
+SOCIAL_IMAGE_URL = f"{ASSETS_URL}/social.png"
+
+VENUE = {
+    "name": "Abertay cyberQuarter",
+    "address": "1-3 Bell St, Dundee DD1 1LH, UK",
+    "latitude": "56.4629194",
+    "longitude": "-2.9741615",
+    "zoomlevel": 16,
+    "show": True,
+}
+
 # Headers for authentication and content type
 HEADERS = {
     "Authorization": f"Token token={API_TOKEN}",
@@ -61,7 +76,10 @@ def post(url, body):
         print(f"[dry run] POST {url}")
         print(json.dumps(shorten(body), indent=2, ensure_ascii=False))
         return DryRunResponse(body)
-    return requests.post(url, headers=HEADERS, data=json.dumps(body))
+    # The venues endpoint redirects to a dashboard page on success, so don't follow it
+    return requests.post(
+        url, headers=HEADERS, data=json.dumps(body), allow_redirects=False
+    )
 
 
 # Function to get the last Tuesday of each month
@@ -104,7 +122,10 @@ def create_event(selectedDate, content, additional_info):
             "homepage_url": "https://ddm.scot",
             "additional_info": additional_info,
             "ticket_cancelling_enabled": "1",
-            "resell_attendee_voided_tickets": "1"
+            "resell_attendee_voided_tickets": "1",
+            # These two fields are not in Tito's API documentation
+            "remote_banner_url": BANNER_IMAGE_URL,
+            "remote_shareable_image_url": SOCIAL_IMAGE_URL,
         }
     }
 
@@ -118,6 +139,9 @@ def create_event(selectedDate, content, additional_info):
     if response.status_code == 201:
         print("Event created successfully!")
         print("Response:", response.json())
+        if not DRY_RUN:
+            check_images(response.json()["event"])
+        create_venue(slug)
         question_ids = create_questions(slug)
         if not question_ids:
             print("Failed to create questions; skipping ticket and check-in list creation.")
@@ -131,6 +155,38 @@ def create_event(selectedDate, content, additional_info):
     else:
         print(f"Failed to create event. Status code: {response.status_code}")
         print("Response:", response.text)
+
+
+def check_images(event):
+    # Tito ignores fields it doesn't recognise, so check that the images were saved
+    for field, name in (("banner", "banner"), ("shareable_image", "social sharing")):
+        if not (event.get(field) or {}).get("url"):
+            print(f"WARNING: The {name} image was not set. Please add it manually in Tito.")
+
+
+def create_venue(event_slug):
+    print(f"Creating venue for event {event_slug}")
+
+    # This endpoint is not in Tito's API documentation
+    url = f"https://api.tito.io/v3/{ACCOUNT_NAME}/{event_slug}/venues"
+
+    response = post(url, {"venue": VENUE})
+
+    if DRY_RUN:
+        return
+
+    # A successful request returns a redirect with no body, so look the venue up
+    venues_response = requests.get(url, headers=HEADERS)
+
+    if venues_response.status_code == 200 and any(
+        venue["name"] == VENUE["name"] for venue in venues_response.json()["venues"]
+    ):
+        print("Venue created successfully!")
+    else:
+        print(
+            f"WARNING: The venue was not created (status code: {response.status_code}). "
+            "Please add it manually in Tito."
+        )
 
 
 def create_questions(event_slug):
