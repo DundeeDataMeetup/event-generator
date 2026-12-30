@@ -1,3 +1,4 @@
+import argparse
 import requests
 import json
 import calendar
@@ -10,7 +11,7 @@ load_dotenv()
 
 # Replace with your Tito API token and account name
 # Set your Tito API token in a .env file as this is a secret
-API_TOKEN = os.environ["API_TOKEN"]
+API_TOKEN = os.environ.get("API_TOKEN")
 ACCOUNT_NAME = "Dundee-Data-Meetup"
 
 EVENT_TITLE_PREFIX = "Dundee Data Meetup"
@@ -21,6 +22,44 @@ HEADERS = {
     "Content-Type": "application/json",
     "Accept": "application/json",
 }
+
+# Set by the --dry-run flag; when True, requests are printed instead of sent
+DRY_RUN = False
+
+
+class DryRunResponse:
+    """Stands in for a successful Tito response so that dependent steps can run."""
+
+    status_code = 201
+    count = 0
+
+    def __init__(self, body):
+        DryRunResponse.count += 1
+        resource = next(iter(body))
+        self.data = {resource: {"id": f"<{resource}-id-{DryRunResponse.count}>"}}
+        self.text = json.dumps(self.data)
+
+    def json(self):
+        return self.data
+
+
+def shorten(value, limit=200):
+    """Shorten long strings within a request body to keep dry run output readable."""
+    if isinstance(value, dict):
+        return {key: shorten(item, limit) for key, item in value.items()}
+    if isinstance(value, list):
+        return [shorten(item, limit) for item in value]
+    if isinstance(value, str) and len(value) > limit:
+        return f"{value[:limit]}... ({len(value)} characters)"
+    return value
+
+
+def post(url, body):
+    if DRY_RUN:
+        print(f"[dry run] POST {url}")
+        print(json.dumps(shorten(body), indent=2, ensure_ascii=False))
+        return DryRunResponse(body)
+    return requests.post(url, headers=HEADERS, data=json.dumps(body))
 
 
 # Function to get the last Tuesday of each month
@@ -67,10 +106,11 @@ def create_event(selectedDate, content, additional_info):
         }
     }
 
-    print("Event Data", event_data)
+    if not DRY_RUN:
+        print("Event Data", event_data)
 
     # Make the API request to create the event
-    response = requests.post(url, headers=HEADERS, data=json.dumps(event_data))
+    response = post(url, event_data)
 
     # Check the response
     if response.status_code == 201:
@@ -144,9 +184,7 @@ def create_questions(event_slug):
     for question in questions:
         print(f'Creating question: {question["question"]["title"]}')
 
-        question_create_response = requests.post(
-            question_create_url, headers=HEADERS, data=json.dumps(question)
-        )
+        question_create_response = post(question_create_url, question)
 
         if question_create_response.status_code == 201:
             print("Question created successfully!")
@@ -174,11 +212,7 @@ def create_questions(event_slug):
         }
     }
 
-    question_trigger_create_response = requests.post(
-        question_trigger_create_url,
-        headers=HEADERS,
-        data=json.dumps(question_trigger_body),
-    )
+    question_trigger_create_response = post(question_trigger_create_url, question_trigger_body)
 
     if question_trigger_create_response.status_code == 201:
         print("Trigger created successfully!")
@@ -224,7 +258,7 @@ def create_tickets(event_slug, question_ids, selected_date):
     }
 
     # Make the API request to create ticket releases
-    response = requests.post(url, headers=HEADERS, data=json.dumps(body))
+    response = post(url, body)
 
     # Attempt to parse the JSON response once
     try:
@@ -277,9 +311,7 @@ def create_checkin_list(event_slug, ticket_id):
         }
     }
 
-    response = requests.post(
-        checkins_create_url, headers=HEADERS, data=json.dumps(checkins_create_body)
-    )
+    response = post(checkins_create_url, checkins_create_body)
 
     if response.status_code == 201:
         print("Check-in list created successfully!")
@@ -289,8 +321,22 @@ def create_checkin_list(event_slug, ticket_id):
         print("Response:", response.text)
 
 
-# Get the last Tuesday of every month in 2026
-last_tuesdays_2026 = last_tuesdays(2026)
+parser = argparse.ArgumentParser(
+    description="Create Dundee Data Meetup events for the last Tuesday of each month."
+)
+parser.add_argument("year", type=int, help="year to create events for, e.g. 2027")
+parser.add_argument(
+    "--dry-run",
+    action="store_true",
+    help="print the requests without sending anything to Tito",
+)
+args = parser.parse_args()
+DRY_RUN = args.dry_run
+
+if args.year < datetime.now().year:
+    parser.error(f"year must not be in the past: {args.year}")
+if not DRY_RUN and not API_TOKEN:
+    parser.error("API_TOKEN must be set in .env or the environment")
 
 with open("event_description_template.md", "r") as file:
     content = file.read()
@@ -298,6 +344,9 @@ with open("event_description_template.md", "r") as file:
 with open("additional_info_template.md", "r") as file:
     additional_info = file.read()
 
-for tuesday in last_tuesdays_2026:
+for tuesday in last_tuesdays(args.year):
     print(f"Creating event for {tuesday}")
     create_event(tuesday, content, additional_info)
+
+if DRY_RUN:
+    print(f"Dry run complete: {DryRunResponse.count} requests printed, nothing sent to Tito.")

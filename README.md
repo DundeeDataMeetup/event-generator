@@ -47,10 +47,12 @@ API_TOKEN=your_tito_api_token
 To generate events for a given year using a Markdown template:
 
 ```bash
-uv run generate-events.py
+uv run generate-events.py 2027
 ```
 
-- This will read `event_description_template.md` and create events for each month's last Tuesday.
+- This will read `event_description_template.md` and create events for each month's last Tuesday in the given year.
+- The year is required and must not be in the past.
+- Add `--dry-run` to print the requests without sending anything to Tito. No API token is needed.
 
 #### Bulk Update Tickets & Questions
 
